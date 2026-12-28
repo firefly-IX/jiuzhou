@@ -1,0 +1,36 @@
+{
+  "name": "dsh-context-jz",
+  "version": "0.3.0",
+  "description": "DSH context compression plugin (context only): modular write-once blocks, budget gate, fail-closed local reject",
+  "type": "module",
+  "main": "lib/index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./gate": "./lib/gate-plugin.js",
+    "./lib/*": "./lib/*",
+    "./test/*": "./test/*",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "lib",
+    "config.json",
+    "cordis.patch.yml",
+    "README.md",
+    "integrations"
+  ],
+  "scripts": {
+    "test": "node test/unit.test.mjs && node test/t1-t5.test.mjs && node test/p1.test.mjs && node test/g3.test.mjs && node test/t007.test.mjs && node test/t008.test.mjs && node test/t010.test.mjs && node test/t012.test.mjs && node test/t013.test.mjs",
+    "test:qa": "node test/qa-t1t5.mjs",
+    "test:qa:p1": "node test/qa-p1.mjs",
+    "test:qa:g3": "node test/qa-g3.mjs"
+  },
+  "license": "MIT"
+}

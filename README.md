@@ -1,0 +1,125 @@
+# dsh-context-jz
+
+DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用自持 SQLite 账本把长会话的旧消息压缩成**写一次**摘要块，带软阈值压缩、硬预算本地拒绝（fail-closed）、任务归属/清理、7 天缓存区与一次性重载、同会话模型摘要器、工具/API 与状态查询。
+
+零第三方依赖（Node 内置 `node:sqlite` / `fetch`）。默认值按实测调优（见下表）。
+
+## 功能
+
+- 写一次摘要块（`blocks` 不可更新）+ 覆盖表（`coverage` 防重复压缩/禁套娃）
+- 出站重写：摘要注入一次、最新 user 原文始终逐字保留、stale/reopened 原文回填、任务清理指针、缓存一次性重载
+- 预算闸门：超过软阈值 `T_soft` 压缩旧消息；超过硬预算 `B` 强制压缩+归档，仍超则本地 422 拒绝（不向上游发超窗请求）
+- 摘要器：复用当前会话的 url / model / headers（chat/completions、responses、anthropic messages 响应格式，含 SSE 解析与 2MB 上限）；可注入 `config.summarizer`
+- 任务归属与清理：仅识别 `role=user`、短控制消息、行首命令（`派活：` / `验收：` / `任务到此结束` 等）；关闭时压任务块并写缓存、重开时回填原文
+- 非任务定时清扫：超 20 活跃块 / 30 天 / 预算时归档；最近 2 块与尾部受保护
+- 7 天缓存区：清理/归档前写 cache JSON；到期删内容、只留元数据；搜索/重载/清理
+- 工具与 API：`context_compress` / `context_search` / `context_cache_search` / `context_cache_restore`、状态/对账 HTTP 路由、`/context` 命令
+- 错误脱敏：日志、响应与事件中的 token/key/Authorization/URL query 等敏感片段统一掩码
+
+## 安装（DSH 插件）
+
+1. 将本包放入（或 `npm pack` 后安装到）使用的 DSH profile 下的 `node_modules/dsh-context-jz`，并在 profile 的 `package.json` 中把 `dsh-context-jz` 加入依赖与 bundles（字段名以当前 DSH 版本为准）。
+2. 本包通过 `package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，装载层会注入两条插件行：
+   - `context-jz` → `dsh-context-jz`（主插件）
+   - `context-jz-gate` → `dsh-context-jz/gate`（`disabled:false` 常开守卫，仅校验日志）
+3. `cordis.patch.yml` 同时把宿主压缩行 `compaction-basic` 设为 `auto: false`、`command-compact` 设为 `disabled: true`。
+4. **先在隔离 profile 验证**（独立的 `DSH_HOME` / profile 目录与 mock 上游），确认后再考虑用于常用 profile；使用前备份会话与 profile。
+
+> 若原先使用其他上下文压缩插件（如 billion-context），需关闭/停用其压缩相关行与 `billion-context` bundle，避免双重拦截（本插件检测到外来 fetch 包装会拒绝安装，报 `dual-intercept`）。
+
+## 配置
+
+默认值在 `config.json`，可由插件行 `config` 覆盖（浅合并；`nontask` 按键合并）。非法类型/值会回退默认并记录警告；派生值（预留/硬预算/软阈值）有钳制。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `true` | `false` 时不安装拦截 |
+| `windowTokens` | `1048576` | 模型窗口 W |
+| `outputReserveTokens` | `262144` | 输出预留 R（默认 W/4） |
+| `hardBudgetTokens` | `786432` | 硬预算 B（默认 W−R） |
+| `softThresholdTokens` | `726432` | 软阈值 T_soft（默认 B−maxBlockTokens） |
+| `maxBlockTokens` | `60000` | 单块原文 token 上限 |
+| `summaryBudgetRatio` | `0.2` | 摘要预算比例 |
+| `maxSummaryTokens` | `12000` | 摘要上限 |
+| `summaryTimeoutMs` | `60000` | 摘要器超时 |
+| `nontask.budgetTokens` | `78643` | 非任务摘要预算 |
+| `nontask.maxActiveBlocks` | `20` | 非任务活跃块上限 |
+| `nontask.keepDays` | `30` | 非任务保留天数 |
+| `nontask.keepRecentBlocks` | `2` | 最近保留块数 |
+| `tickMs` / `tickTurns` | `86400000` / `200` | 清扫节拍（请求驱动） |
+| `cacheRetentionDays` | `7` | 缓存区保留天数 |
+| `dataRoot` | `<DSH_HOME>/context-pack` | 账本/缓存根目录 |
+
+估算口径：`ceil(字符数 / 1.6) + 4`（与 selective-trim 统一）。`config.summarizer` 为函数时用于摘要（测试/自定义注入）；显式 `summarizer: undefined` 关闭自动摘要（压缩不可用 → fail-closed）。
+
+## 数据与隐私
+
+- 账本（`context-pack.db`）只存消息 ref/角色/归属、块摘要、覆盖、事件与任务链接，**不存原文正文**。
+- 缓存区（`cache/`）存已清理/归档块的摘要与元数据，默认保留 7 天，到期删除内容只留元数据。
+- 不主动联网、无遥测；摘要调用复用当前会话模型与配置，由用户自己的 provider 处理。
+- API key/Authorization 等凭据不写入账本、缓存、日志或错误响应；错误出口经 `lib/sanitize.js` 脱敏。
+- 拦截器只改写发往模型的请求出站上下文（摘要注入/指针/重载），不修改 DSH 会话文件。
+
+## 回滚 / 卸载
+
+1. **临时停用**：把 `context-jz` 行的 `config.enabled` 设为 `false`（保留账本）；或直接移除 `cordis.patch.yml` 引入的两条行（宿主压缩行会被恢复为默认——如你曾用其他压缩解析器，请按原配置恢复）。
+2. **完全卸载**：从 profile 的 `package.json` 依赖与 bundles 中移除 `dsh-context-jz`，删除 `node_modules/dsh-context-jz`，恢复原压缩插件行（如 `billion-context` 行）与 `compaction-basic` / `command-compact` 配置。
+3. 账本与缓存位于 `<DSH_HOME>/context-pack/`；确认不再需要后可手动删除该目录（会丢失所有压缩块与缓存，但会话文件本身不受影响）。
+4. 回滚后若出现异常，可在隔离 profile 复现并核对是否有其他插件的 fetch 包装（`dual-intercept` 检测）。
+
+## 测试
+
+在仓库根目录执行（Node >= 22.19）：
+
+```powershell
+npm test
+```
+
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`。
+
+QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
+
+```powershell
+$env:DSH_HOME = '<tmp>/dsh-home'
+$env:DSH_PROFILE_DIR = '<tmp>/dsh-home/profiles/qa-merge'   # 目录需存在
+node test/qa-t1t5.mjs
+node test/qa-p1.mjs
+node test/qa-g3.mjs <out.json> <qaHome>
+```
+
+## 已知限制（请按需评估）
+
+1. 节拍器（tick）与缓存到期清理只在收到模型请求时驱动，没有独立后台定时器。
+2. 拦截器识别 `messages` 与 `responses` 的 `input` 形态（含 tool/tool_result/image/developer 等消息结构）；其他协议或畸形 JSON 请求原样透传。
+3. 摘要失败或压缩失败时 fail-closed（500/422 本地拒绝，当轮不向上游发送）；这是有意行为，可能让当轮对话失败。
+4. 跨会话任务清理在对方原始消息缺失时记 `task_clean_failed`、不清原文（fail-safe）。
+5. 错误脱敏为确定性启发式（常见 token/key 形态），非上述形态的自定义密钥可能漏脱敏；错误文本截断 200 字。
+6. 数据库只读/损坏时插件记录错误并降级禁用，不阻断 DSH 启动；恢复后需重启。
+7. 仅做 context 压缩，不处理成本/记忆/界面等其他功能。
+
+## 兼容常量说明
+
+品牌与插件名已改为 `dsh-context-jz`；下列内部协议常量与数据路径为兼容既有账本、测试与 selective-trim 集成而保留：
+
+- 数据根 `<DSH_HOME>/context-pack`、账本 `context-pack.db`、缓存目录 `cache/`
+- `globalThis.__DSH_CONTEXT_PACK__`（selective-trim 对接面）
+- 错误码 `dsh-context-pack-reject` / `dsh-context-pack-intercept-error`、响应头 `x-dsh-context-pack`
+- 守卫标记 `Symbol.for('dsh-context-pack.gate')`
+- 出站消息前缀 `[context-pack · block|task|restored ...]`
+- selective-trim 补丁标记 `dsh-context-pack:stop-fold`
+
+## 与 dsh-selective-trim 集成（可选）
+
+`integrations/selective-trim/patch.mjs` 可把工作区内副本的「重置折叠账」改为「停用折叠」（`UPDATE blocks SET active=0`，不删行/快照）并通知对账（匹配块保留、失配块 stale 不注入、原文回填）。用法与回滚见 `integrations/selective-trim/README.md`。只应作用于已备份的副本。
+
+## 防御性说明
+
+- 本软件为**实验性**项目，按现状（AS IS）提供，不附带任何明示或默示担保，包括但不限于适销性、特定用途适用性与不侵权担保。
+- 使用前请**备份会话数据与 DSH profile**；建议先在隔离环境验证。
+- 上下文压缩与任务清理会改变发送给模型的上下文以及本地账本/缓存状态，**可能改变模型回答质量或产生不可预期的上下文行为**；本地拒绝（422/500）会导致当轮请求失败。
+- 本插件只在本地处理会话与账本，**无遥测**；摘要请求复用当前会话的模型配置（由你选择的 provider 处理），**凭据不落盘**，日志与错误响应已做脱敏。
+- 使用即表示你理解并自行承担相关风险；作者不对数据丢失、服务中断或由此产生的任何直接/间接损失负责。
+
+## 许可证
+
+MIT，见 `LICENSE`。

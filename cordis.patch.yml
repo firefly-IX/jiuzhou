@@ -1,0 +1,17 @@
+# dsh-context-jz — 插件行
+# 装载层口径：新行放 `- insert:` 列表；既有宿主行按 id 覆写。
+# 红线：context-jz-gate 行 disabled:false 常开（fail-closed）。
+- insert:
+    - id: context-jz
+      name: dsh-context-jz
+      config:
+        enabled: true
+    - id: context-jz-gate
+      name: dsh-context-jz/gate
+      disabled: false
+# 宿主压缩禁用（gate 行运行时校验，缺行仅告警）
+- id: compaction-basic
+  config:
+    auto: false
+- id: command-compact
+  disabled: true

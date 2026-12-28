@@ -1,0 +1,26 @@
+{
+  "enabled": true,
+  "windowTokens": 1048576,
+  "outputReserveTokens": 262144,
+  "hardBudgetTokens": 786432,
+  "softThresholdTokens": 726432,
+  "maxBlockTokens": 60000,
+  "summaryBudgetRatio": 0.20,
+  "maxSummaryTokens": 12000,
+  "summaryTimeoutMs": 60000,
+  "taskCloseDelayMs": 0,
+  "taskBlockColdRetentionDays": 7,
+  "nontask": {
+    "budgetTokens": 78643,
+    "maxActiveBlocks": 20,
+    "keepDays": 30,
+    "keepRecentBlocks": 2,
+    "tickMs": 86400000,
+    "tickTurns": 200
+  },
+  "archiveRetentionDays": 7,
+  "cacheRetentionDays": 7,
+  "taskEventsFile": null,
+  "estimatorDivisor": 1.6,
+  "dataRoot": null
+}
