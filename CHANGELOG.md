@@ -4,6 +4,12 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- 新增 profile 安全安装与去 BOM 修复工具（T021）：
+  - `scripts/lib/profile-json.mjs`：UTF-8 BOM 检测/剥离、严格 JSON 校验、备份不覆盖已有备份（`package.json.bak-<时间戳>`，冲突追加 `-2`）、始终 UTF-8 无 BOM 原子写回、解析失败零写入、profile 目录发现与清单结构校验。
+  - `scripts/install-profile.mjs`：`--profile-dir` 或 `--dsh-home --profile`（默认 `desktop`）；以无 BOM 方式幂等加入 `dependencies["dsh-context-jz"]`（默认读包内 version，可用 `--spec` 覆盖，已存在则保留）与 `dsh.profile.bundles`（去重）；`--package-dir <path>` 安全复制插件文件到 `<profile>/node_modules/dsh-context-jz`（排除 `.git`/`node_modules`/`.db`/`.log`/`.tgz`/SQLite 附属文件）；写前备份并一并修复原文件 BOM；支持 `--dry-run`、`--json`。
+  - `scripts/repair-profile.mjs`：扫描 `--dsh-home` 下 `profiles/*/package.json` 或 `--profile-dir` 指定的多个 profile 根 `package.json`（排除 `node_modules`）；发现 BOM 先备份再去 BOM，坏 JSON 只报告不改，支持 `--dry-run`、`--json`，输出每个文件状态与备份路径。
+  - `package.json` 新增 `profile:install` / `profile:repair` 脚本；`npm test` 接入 `test/scripts.test.mjs`（5 tests）。
+  - README 安装节改为推荐安全安装脚本/官方命令 + 警告不要用 PowerShell 5 `Set-Content -Encoding UTF8` 或记事本「UTF-8 带 BOM」保存 JSON；新增「启动报 `Unexpected token '﻿'` 怎么办」排查段（`node scripts/repair-profile.mjs`）。
 - Fixed：任务关闭/取消时清理全部已存在的 active 任务预切块（写缓存成功才置 `cleaned`、失败保持 active 并可由 sweep 恢复），修复 D-G2-01（`test/t019.test.mjs`）。
 - 新增 `test/isolation.test.mjs`（A–F 矩阵 6 项）：任务关闭清理只动目标 taskId、非任务 sweep 不侵占 task 块、跨任务隔离、出站注入隔离、跨会话隔离、classifier/events 归属不串。
 - 修复 4 处隔离缺陷（均有回归覆盖）：
@@ -13,7 +19,7 @@
   - `classifier.js`：重放已归属消息不把 `currentTask` 拨回，task_closed 后重算 currentTask。
 - 新增 `test/qa-mixed.mjs`（隔离环境混合任务块+非任务块端到端 QA，mock 摘要器/上游，不调用真实 API）与 `npm run test:qa:mixed`。
 - 文档：README 补充隔离测试运行方式与版本变更入口；G2 报告附「模块边界与模块化改造建议」。
-- 测试数字（本版验证）：全量 `npm test` 12 suites / 70 tests / 69 pass / 1 skip / 0 fail（exit 0；skip 为 t010 快照用例无外部快照时的设计跳过；含 `t017.test.mjs` 8/8、`t019.test.mjs` 4/4）；`isolation.test.mjs` 6/6；隔离环境混合场景 `qa-mixed.mjs` 13/13 checks；双模式 taskSource `qa-t017.mjs` 23/23 checks（pass=true，mock 摘要器/上游）。
+- 测试数字（本版验证）：全量 `npm test` 13 suites / 75 tests / 74 pass / 1 skip / 0 fail（exit 0；skip 为 t010 快照用例无外部快照时的设计跳过；含 `t017.test.mjs` 8/8、`t019.test.mjs` 4/4、`scripts.test.mjs` 5/5）；`isolation.test.mjs` 6/6；隔离环境混合场景 `qa-mixed.mjs` 13/13 checks；双模式 taskSource `qa-t017.mjs` 23/23 checks（pass=true，mock 摘要器/上游）。
 - 双模式任务分辨 `taskSource`（`auto`/`master`/`builtin`，默认 `auto`）：master 权威（`globalThis.__DSH_MASTER_TASK_SOURCE__` apiVersion=1 插槽优先，`taskEventsFile` JSONL offset 去重兼容），standalone 用自带规则（BuiltinTaskSource 来源/结构/语义/行为/上下文/否决特征 + 置信度）；auto 无 master 降级 builtin 并记 `task_source_fallback`，master 严格模式无 master 记 `task_source_degraded` 且 fail-closed（不归任务、不清理）；冲突 master 赢并记 `task_source_conflict`（builtin 仅 hint 审计）。
 - 来源过滤（system/developer、`system-reminder`、`[memsearch]`、前情提醒、时间提醒、巡检、压缩摘要等不参与任务判定）；生命周期事件只允许 T0 master 或 T1 控制位/任务书/`master_report` 工具触发；新增 `task_cancelled`（取消命令）清理 + 缓存 + 指针「已取消并清理」；短确认（好/可以/行/OK）仅在 open 任务且上轮 agent 就绪/等待验收时算 `task_closed`。
 - 压缩按 class key `task:<id>` / `nontask` / `unassigned` 分块不混装（`blocks.class_key` 增列，旧库自动迁移并备份 `context-pack.db.bak-t017-*`；`task_links` 状态加 `cancelled` 自动重建迁移）。

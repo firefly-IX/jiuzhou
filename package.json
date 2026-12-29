@@ -29,7 +29,9 @@
     "integrations"
   ],
   "scripts": {
-    "test": "node test/unit.test.mjs && node test/t1-t5.test.mjs && node test/p1.test.mjs && node test/g3.test.mjs && node test/t007.test.mjs && node test/t008.test.mjs && node test/t010.test.mjs && node test/t012.test.mjs && node test/t013.test.mjs && node test/isolation.test.mjs && node test/t017.test.mjs && node test/t019.test.mjs",
+    "test": "node test/unit.test.mjs && node test/t1-t5.test.mjs && node test/p1.test.mjs && node test/g3.test.mjs && node test/t007.test.mjs && node test/t008.test.mjs && node test/t010.test.mjs && node test/t012.test.mjs && node test/t013.test.mjs && node test/isolation.test.mjs && node test/t017.test.mjs && node test/t019.test.mjs && node test/scripts.test.mjs",
+    "profile:install": "node scripts/install-profile.mjs",
+    "profile:repair": "node scripts/repair-profile.mjs",
     "test:qa": "node test/qa-t1t5.mjs",
     "test:qa:p1": "node test/qa-p1.mjs",
     "test:qa:g3": "node test/qa-g3.mjs",

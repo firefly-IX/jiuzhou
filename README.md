@@ -18,14 +18,47 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 
 ## 安装（DSH 插件）
 
-1. 将本包放入（或 `npm pack` 后安装到）使用的 DSH profile 下的 `node_modules/dsh-context-jz`，并在 profile 的 `package.json` 中把 `dsh-context-jz` 加入依赖与 bundles（字段名以当前 DSH 版本为准）。
+推荐用本仓库自带的安全安装脚本（始终写 UTF-8 **无 BOM**、幂等、写前备份、可预演），或 DSH 官方 plugin 命令；**不要**手工用 PowerShell 5 `Set-Content -Encoding UTF8` / `Out-File` 或记事本「UTF-8 带 BOM」保存 profile 的 `package.json`（BOM 会让宿主 `JSON.parse` 抛 `Unexpected token '﻿'`，DSH 启动崩溃）：
+
+```powershell
+# 预演（不写）：把 dsh-context-jz 加入指定 profile 的 dependencies 与 dsh.profile.bundles
+node scripts/install-profile.mjs --profile-dir <profileDir> --dry-run
+
+# 实装并同时把插件文件复制到 <profile>/node_modules/dsh-context-jz（排除 .git/.db/日志/node_modules）
+node scripts/install-profile.mjs --profile-dir <profileDir> --package-dir .
+
+# 或按 DSH_HOME + profile 名（默认 desktop）：
+node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --package-dir .
+```
+
+等价的手动步骤（脚本会做的事）：
+
+1. 将本包放入（或 `npm pack` 后安装到）使用的 DSH profile 下的 `node_modules/dsh-context-jz`，并在 profile 的 `package.json` 中把 `dsh-context-jz` 加入 `dependencies` 与 `dsh.profile.bundles`（JSON 必须 UTF-8 无 BOM）。
 2. 本包通过 `package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`，装载层会注入两条插件行：
    - `context-jz` → `dsh-context-jz`（主插件）
    - `context-jz-gate` → `dsh-context-jz/gate`（`disabled:false` 常开守卫，仅校验日志）
 3. `cordis.patch.yml` 同时把宿主压缩行 `compaction-basic` 设为 `auto: false`、`command-compact` 设为 `disabled: true`。
 4. **先在隔离 profile 验证**（独立的 `DSH_HOME` / profile 目录与 mock 上游），确认后再考虑用于常用 profile；使用前备份会话与 profile。
+5. 写前脚本会自动备份 `package.json.bak-<时间戳>`（不覆盖已有备份）；若原文件已带 BOM，安装时会一并去掉。
 
 > 若原先使用其他上下文压缩插件（如 billion-context），需关闭/停用其压缩相关行与 `billion-context` bundle，避免双重拦截（本插件检测到外来 fetch 包装会拒绝安装，报 `dual-intercept`）。
+
+### 排查：启动报 `Unexpected token '﻿'`（UTF-8 BOM）
+
+profile 根 `package.json` 开头带了 UTF-8 BOM 时，宿主 `readProfileManifest` 直接 `JSON.parse` 会抛 `SyntaxError: Unexpected token '﻿'`，表现为 DSH 启动崩溃。用修复脚本扫描并自动备份、去 BOM（坏 JSON 只报告不改）：
+
+```powershell
+# 预演（不写）
+node scripts/repair-profile.mjs --dsh-home <dshHome> --dry-run
+
+# 修复 <dshHome>/profiles/*/package.json（或加 --profile-dir <dir> 指定一个或多个 profile）
+node scripts/repair-profile.mjs --dsh-home <dshHome>
+
+# 只处理指定 profile
+node scripts/repair-profile.mjs --profile-dir <profileDir>
+```
+
+脚本只处理 profile 根 `package.json`（不扫 `node_modules`），修复前备份为 `package.json.bak-<时间戳>`，输出每个文件是「已修复 / 坏 JSON（未改）/ 正常 / 缺失」及备份路径。修复后重启 DSH。
 
 ## 配置
 
@@ -84,7 +117,7 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）。
 
 QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
 
@@ -98,7 +131,7 @@ node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mo
 node test/qa-t017.mjs <out.json>    # 双模式 taskSource 三模式端到端（23 checks；auto/master/builtin + 插槽/JSONL/冲突/reclassify）
 ```
 
-版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试 + 双模式 taskSource）。
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
 
 ## 已知限制（请按需评估）
 
