@@ -1,0 +1,23 @@
+# 变更记录（CHANGELOG）
+
+## 0.3.1（2026-12-29）
+
+聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
+
+- 新增 `test/isolation.test.mjs`（A–F 矩阵 6 项）：任务关闭清理只动目标 taskId、非任务 sweep 不侵占 task 块、跨任务隔离、出站注入隔离、跨会话隔离、classifier/events 归属不串。
+- 修复 4 处隔离缺陷（均有回归覆盖）：
+  - `outbound.js`：空 `blockIds` 的任务指针不再注入（需 ref 命中，避免无来源指针）；
+  - `outbound.js`：`pending_restore` 缺/空 `refs` 时 fail-closed（不注入、不消费）；
+  - `gate.js`：硬门归档只归档 `nontask` 块，不误归档 active task 块；
+  - `classifier.js`：重放已归属消息不把 `currentTask` 拨回，task_closed 后重算 currentTask。
+- 新增 `test/qa-mixed.mjs`（隔离环境混合任务块+非任务块端到端 QA，mock 摘要器/上游，不调用真实 API）与 `npm run test:qa:mixed`。
+- 文档：README 补充隔离测试运行方式与版本变更入口；G2 报告附「模块边界与模块化改造建议」。
+- 测试数字（本版验证）：全量 `npm test` 10 suites / 58 tests / 57 pass / 1 skip / 0 fail（exit 0；skip 为 t010 快照用例无外部快照时的设计跳过）；`isolation.test.mjs` 6/6；隔离环境混合场景 `qa-mixed.mjs` 13/13 checks（pass=true，mock 摘要器/上游）。
+- standalone / 组合与接口插槽：本包可单独作为「仅 context 压缩」插件使用（standalone），也可与其他 jz 插件积木式组合；`lib/` 按无状态底座（refs/estimator/sanitize/prompts/protocol/config）→ 存储（ledger/cache）→ 领域（compress/outbound/classifier/events/cleaner）→ 门与接入（gate/summarizer/intercept/index/tools/api/gate-plugin）分层，预留 9 个可替换弹巢插槽（LedgerBackend/Summarizer/TaskClassifier+TaskEventSource/CleanerPolicy/OutboundTransformer/ProtocolAdapter/CacheStore/EventBus/Runtime-Pipeline），接口契约草案与 P0–P2 拆分优先级见 `docs/MODULARITY.md`（当前版本为文档建议，不改运行行为）。
+
+## 0.3.0（2026-12-28）
+
+- 更名发布包 `dsh-context-pack` → `dsh-context-jz`（package.json name、cordis.patch.yml 插件行、日志/路由前缀）。
+- 补充公开发布材料：README（功能/安装/配置/回滚/已知限制/中文防御性说明）、LICENSE（MIT）、`.gitignore`、敏感信息扫描报告。
+- 兼容保留：数据根 `context-pack/`、账本 `context-pack.db`、`globalThis.__DSH_CONTEXT_PACK__`、错误码 `dsh-context-pack-reject`、出站前缀 `[context-pack · …]`、selective-trim 集成标记 `dsh-context-pack:stop-fold`。
+- QA 脚本去除本机绝对路径依赖，可指向任意隔离 `DSH_HOME`。

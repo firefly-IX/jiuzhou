@@ -67,6 +67,12 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 3. 账本与缓存位于 `<DSH_HOME>/context-pack/`；确认不再需要后可手动删除该目录（会丢失所有压缩块与缓存，但会话文件本身不受影响）。
 4. 回滚后若出现异常，可在隔离 profile 复现并核对是否有其他插件的 fetch 包装（`dual-intercept` 检测）。
 
+## 组合使用与模块化（路线）
+
+- **standalone**：本包只做 context 压缩（拦截出站 + 账本/摘要/任务清理/缓存 + 工具/API），可单独安装，不依赖其他 jz 插件。
+- **可组合**：与其他 jz 插件按 profile 行/包独立装载、积木式组合；数据根与协议常量保持兼容（见上）。
+- **接口插槽**：`lib/` 分四层（无状态底座 / 存储 / 领域 / 门与接入），预留 9 个可替换插槽（LedgerBackend、Summarizer、TaskClassifier+TaskEventSource、CleanerPolicy、OutboundTransformer、ProtocolAdapter、CacheStore、EventBus、Runtime/Pipeline）与 P0–P2 拆分优先级；接口契约草案见 `docs/MODULARITY.md`（当前为文档建议，运行时行为不变）。
+
 ## 测试
 
 在仓库根目录执行（Node >= 22.19）：
@@ -75,7 +81,7 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）。
 
 QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
 
@@ -85,7 +91,10 @@ $env:DSH_PROFILE_DIR = '<tmp>/dsh-home/profiles/qa-merge'   # 目录需存在
 node test/qa-t1t5.mjs
 node test/qa-p1.mjs
 node test/qa-g3.mjs <out.json> <qaHome>
+node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mock 摘要器/上游）
 ```
+
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试与 4 处隔离缺陷修复）。
 
 ## 已知限制（请按需评估）
 
