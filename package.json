@@ -26,7 +26,8 @@
     "README.md",
     "CHANGELOG.md",
     "docs",
-    "integrations"
+    "integrations",
+    "scripts"
   ],
   "scripts": {
     "test": "node test/unit.test.mjs && node test/t1-t5.test.mjs && node test/p1.test.mjs && node test/g3.test.mjs && node test/t007.test.mjs && node test/t008.test.mjs && node test/t010.test.mjs && node test/t012.test.mjs && node test/t013.test.mjs && node test/isolation.test.mjs && node test/t017.test.mjs && node test/t019.test.mjs && node test/scripts.test.mjs && node test/t022.test.mjs",

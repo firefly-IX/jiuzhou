@@ -14,6 +14,7 @@
   - `scripts/install-profile.mjs`：`--profile-dir` 或 `--dsh-home --profile`（默认 `desktop`）；以无 BOM 方式幂等加入 `dependencies["dsh-context-jz"]`（默认读包内 version，可用 `--spec` 覆盖，已存在则保留）与 `dsh.profile.bundles`（去重）；`--package-dir <path>` 安全复制插件文件到 `<profile>/node_modules/dsh-context-jz`（排除 `.git`/`node_modules`/`.db`/`.log`/`.tgz`/SQLite 附属文件）；写前备份并一并修复原文件 BOM；支持 `--dry-run`、`--json`。
   - `scripts/repair-profile.mjs`：扫描 `--dsh-home` 下 `profiles/*/package.json` 或 `--profile-dir` 指定的多个 profile 根 `package.json`（排除 `node_modules`）；发现 BOM 先备份再去 BOM，坏 JSON 只报告不改，支持 `--dry-run`、`--json`，输出每个文件状态与备份路径。
   - `package.json` 新增 `profile:install` / `profile:repair` 脚本；`npm test` 接入 `test/scripts.test.mjs`（5 tests）。
+  - 打包修正：`package.json` 的 `files` 补 `scripts`（安装/去 BOM 修复脚本随包分发）。
   - README 安装节改为推荐安全安装脚本/官方命令 + 警告不要用 PowerShell 5 `Set-Content -Encoding UTF8` 或记事本「UTF-8 带 BOM」保存 JSON；新增「启动报 `Unexpected token '﻿'` 怎么办」排查段（`node scripts/repair-profile.mjs`）。
 - Fixed：任务关闭/取消时清理全部已存在的 active 任务预切块（写缓存成功才置 `cleaned`、失败保持 active 并可由 sweep 恢复），修复 D-G2-01（`test/t019.test.mjs`）。
 - 新增 `test/isolation.test.mjs`（A–F 矩阵 6 项）：任务关闭清理只动目标 taskId、非任务 sweep 不侵占 task 块、跨任务隔离、出站注入隔离、跨会话隔离、classifier/events 归属不串。
