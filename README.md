@@ -46,6 +46,7 @@ node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --packag
 ### DSH 0.4.0-rc.1 兼容与重载安全
 
 - **工具注册**：`context_compress` / `context_search` / `context_cache_search` / `context_cache_restore` 均声明 DSH 0.4 必需的 `output: { schema, render }`；注册失败不再静默吞掉，会记录脱敏的 `warn` 日志（含工具名与脱敏错误）。
+- **宿主服务注入（T025）**：主入口按 Cordis 语法声明 `export const inject = ['tools']`，真实宿主里 `ctx.tools` 才可用、4 个 `context_*` 工具才会注册（此前 `inject = []` 导致真实宿主 0 注册）；`/context` 命令与 HTTP 接口通过 `ctx.inject(['commands'|'webServer'], cb)` 可选注入，服务缺失时不阻塞主插件；常开 gate 用 `ctx.get('loader')` 无注入读取宿主压缩配置，避免未注入直接读 `ctx.loader` 抛错。回归见 `test/t025.test.mjs`。
 - **重载/卸载生命周期**：插件 dispose 后旧 fetch wrapper 永久透明直通其 pristine 上游，不再访问已关闭的 SQLite 账本（不会出现 `database is not open` 重试 5 次失败）；在途请求用引用计数保护，账本延迟到在途请求全部完成后再 `close()`。重装（新实例顶掉旧实例）、外层存在其他 fetch 包装、嵌套与并发场景均有回归测试（`test/t022.test.mjs`）。
 - 若宿主/其他插件在全局 `fetch` 上还有未标记的外来包装，本插件仍按双拦截保护拒绝安装（`dual-intercept`）；请先停用其他 fetch 拦截插件或重启 DSH 后再装载。
 
@@ -131,7 +132,7 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）、`node test/t023.test.mjs`（Responses 夹带与工具调用配对、配置清理、校验和、日志告警）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）、`node test/t023.test.mjs`（Responses 夹带与工具调用配对、配置清理、校验和、日志告警）、`node test/t025.test.mjs`（Cordis inject 宿主服务注入与工具注册）。
 
 校验发布文件：`npm run checksums:verify`（重新生成：`npm run checksums`）。
 
@@ -147,7 +148,7 @@ node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mo
 node test/qa-t017.mjs <out.json>    # 双模式 taskSource 三模式端到端（23 checks；auto/master/builtin + 插槽/JSONL/冲突/reclassify）
 ```
 
-版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：T023 Responses 夹带与工具配对修复 + 校验和 + DSH 0.4.0-rc.1 兼容 + 重载安全 + 压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：T025 宿主服务注入修复 + T023 Responses 夹带与工具配对修复 + 校验和 + DSH 0.4.0-rc.1 兼容 + 重载安全 + 压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
 
 ## 已知限制（请按需评估）
 

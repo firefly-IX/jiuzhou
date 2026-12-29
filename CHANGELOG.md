@@ -4,6 +4,12 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- 修复真实宿主（DSH 0.4.0-rc.1）中 4 个 `context_*` 工具零注册（T025，D-T024-1，版本保持 0.3.1）：
+  - `lib/index.js` 主入口由 `inject = []` 改为 Cordis 语法 `export const inject = ['tools']`，`ctx.tools` 在真实宿主可用，4 个工具正常注册。
+  - `lib/api.js`：`/context` 命令与 HTTP 接口改为经 `ctx.inject(['commands'|'webServer'], cb)` 可选子插件注册（服务缺失不阻塞主插件），保留 `ctx.get` 与简化 mock 回退。
+  - `lib/gate-plugin.js`：常开 gate 保持 `inject = []`，改用 `ctx.get('loader')` 无注入读取宿主压缩配置，避免未注入直接读 `ctx.loader` 抛错。
+  - 新增 `test/t025.test.mjs`（5 tests，严格 Cordis-like ctx 模拟）；`npm test` 接入后全量 16 suites / 103 tests / 102 pass / 1 skip / 0 fail。
+
 - 修复 Responses 协议夹带与工具调用配对拆散（T023，版本保持 0.3.1）：
   - D1（Responses 出站夹带）：`lib/protocol.js` 的 `writeBackMessages` responses-input 分支（字符串/数组/未改写/改写四类）统一剥离 `intercept` 预检临时注入的顶层 `messages` 与内部标记（`__origItem`/`__rawItem`/`__inputString`），不再把内部字段发给上游；chat/anthropic 无回归。
   - D2（工具配对原子性）：新增 `lib/pairing.js`（chat `tool_calls`/`role:tool`、anthropic `tool_use`/`tool_result`、responses `function_call`/`function_call_output` 等；`analyzePairing` 校验孤儿/重复/失配 id，`analyzeToolGroups`/`selectAtomicRefs` 按调用配对成原子组）。`lib/compress.js` 分块、`lib/gate.js` 软压尾部保留/硬压/归档、`lib/tools.js` 手动压缩、`lib/cleaner.js` 任务清理均按原子组处理，绝不拆散配对；`lib/outbound.js` 出站前校验配对并在原子组上做「任一成员需原文则整组原文」闭包（旧账本拆散配对自动恢复，不 422 原本合法请求），仅输入请求本身非法配对才由 `lib/gate.js` 本地 fail-closed 返回 422 `tool-pairing`（报告只含类别与位置，不含调用 id/正文）。`lib/cleaner.js` 任务关闭/取消清理接收 `protectedRefs`（当前请求最新 user 及其工具配对原子组），跳过这些 ref 且不清理/不写缓存覆盖它们的既有 active 块；`lib/intercept.js` 调用清理时传入该保护集。覆盖 chat / anthropic / responses 三种协议、硬压把 `tool_result` 作为最新 user、旧账本拆散配对恢复与任务清理保护场景。
