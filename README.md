@@ -48,9 +48,12 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 | `nontask.keepRecentBlocks` | `2` | 最近保留块数 |
 | `tickMs` / `tickTurns` | `86400000` / `200` | 清扫节拍（请求驱动） |
 | `cacheRetentionDays` | `7` | 缓存区保留天数 |
+| `taskSource` | `auto` | 任务分辨模式：`auto`（有 master 用 master，否则自带规则并记 fallback）/ `master`（严格，无 master 时 degraded 不清理）/ `builtin`（仅自带规则） |
 | `dataRoot` | `<DSH_HOME>/context-pack` | 账本/缓存根目录 |
 
 估算口径：`ceil(字符数 / 1.6) + 4`（与 selective-trim 统一）。`config.summarizer` 为函数时用于摘要（测试/自定义注入）；显式 `summarizer: undefined` 关闭自动摘要（压缩不可用 → fail-closed）。
+
+任务分辨（`taskSource`）：来源过滤先排除 `system-reminder`、`[memsearch]`、`[dsh-master 前情]`、时间提醒、巡检消息、压缩摘要等非用户正文。生命周期事件（`task_started`/`task_report`/`task_closed`/`task_reopened`/`task_cancelled`）只允许 T0 master 或 T1 控制位/任务书/`master_report` 工具触发；短确认（`好`/`可以`/`行`/`OK`）仅当存在 open 任务且上轮 agent 就绪/等待验收时才算 `task_closed`。`auto`：`globalThis.__DSH_MASTER_TASK_SOURCE__`（`apiVersion=1`，含 `ready()` 与 `classify({sessionId,messages,state,now})`）或 `taskEventsFile`（`task-events.jsonl`，offset 去重）可用时 master 权威，否则降级 builtin 并记 `task_source_fallback`；`master`：严格模式，无 master 时 `degraded`（不归任务、不清理、fail-closed）；`builtin`：仅自带规则（来源/结构/语义/行为/上下文/否决特征与置信度，仅作 hint 审计）。冲突时 master 赢、builtin 仅记 `task_source_conflict`。审计（`source`/`ruleIds`/`score`/`reasons`）落账本事件 `task_audit`；压缩按 `task:<id>` / `nontask` / `unassigned` 分块不混装；`/context task-source`、`/context reclassify` 与 `POST /dsh-context-jz/reclassify` 可查状态、重分类。
 
 ## 数据与隐私
 
@@ -81,7 +84,7 @@ DeepSeek Harness（DSH）的独立上下文压缩插件（仅 context）：用�
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）。
 
 QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
 
@@ -92,9 +95,10 @@ node test/qa-t1t5.mjs
 node test/qa-p1.mjs
 node test/qa-g3.mjs <out.json> <qaHome>
 node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mock 摘要器/上游）
+node test/qa-t017.mjs <out.json>    # 双模式 taskSource 三模式端到端（23 checks；auto/master/builtin + 插槽/JSONL/冲突/reclassify）
 ```
 
-版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试与 4 处隔离缺陷修复）。
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试 + 双模式 taskSource）。
 
 ## 已知限制（请按需评估）
 
@@ -105,6 +109,7 @@ node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mo
 5. 错误脱敏为确定性启发式（常见 token/key 形态），非上述形态的自定义密钥可能漏脱敏；错误文本截断 200 字。
 6. 数据库只读/损坏时插件记录错误并降级禁用，不阻断 DSH 启动；恢复后需重启。
 7. 仅做 context 压缩，不处理成本/记忆/界面等其他功能。
+8. 双模式任务的 master 写侧插槽（`__DSH_MASTER_TASK_SOURCE__`）由 dsh-master 侧实现，本包只消费；`taskSource=master` 且 master 不可用时会 degraded（不归任务、不清理，状态可查）。
 
 ## 兼容常量说明
 
