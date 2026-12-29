@@ -43,6 +43,12 @@ node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --packag
 
 > 若原先使用其他上下文压缩插件（如 billion-context），需关闭/停用其压缩相关行与 `billion-context` bundle，避免双重拦截（本插件检测到外来 fetch 包装会拒绝安装，报 `dual-intercept`）。
 
+### DSH 0.4.0-rc.1 兼容与重载安全
+
+- **工具注册**：`context_compress` / `context_search` / `context_cache_search` / `context_cache_restore` 均声明 DSH 0.4 必需的 `output: { schema, render }`；注册失败不再静默吞掉，会记录脱敏的 `warn` 日志（含工具名与脱敏错误）。
+- **重载/卸载生命周期**：插件 dispose 后旧 fetch wrapper 永久透明直通其 pristine 上游，不再访问已关闭的 SQLite 账本（不会出现 `database is not open` 重试 5 次失败）；在途请求用引用计数保护，账本延迟到在途请求全部完成后再 `close()`。重装（新实例顶掉旧实例）、外层存在其他 fetch 包装、嵌套与并发场景均有回归测试（`test/t022.test.mjs`）。
+- 若宿主/其他插件在全局 `fetch` 上还有未标记的外来包装，本插件仍按双拦截保护拒绝安装（`dual-intercept`）；请先停用其他 fetch 拦截插件或重启 DSH 后再装载。
+
 ### 排查：启动报 `Unexpected token '﻿'`（UTF-8 BOM）
 
 profile 根 `package.json` 开头带了 UTF-8 BOM 时，宿主 `readProfileManifest` 直接 `JSON.parse` 会抛 `SyntaxError: Unexpected token '﻿'`，表现为 DSH 启动崩溃。用修复脚本扫描并自动备份、去 BOM（坏 JSON 只报告不改）：
@@ -117,7 +123,7 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）。
 
 QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
 
@@ -131,7 +137,7 @@ node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mo
 node test/qa-t017.mjs <out.json>    # 双模式 taskSource 三模式端到端（23 checks；auto/master/builtin + 插槽/JSONL/冲突/reclassify）
 ```
 
-版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：DSH 0.4.0-rc.1 兼容 + 重载安全 + 压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
 
 ## 已知限制（请按需评估）
 

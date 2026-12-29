@@ -4,6 +4,11 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- DSH 0.4.0-rc.1 兼容修复（T022，版本保持 0.3.1）：
+  - 重载/卸载生命周期：`intercept.js` 新增 disposed 标记，dispose 后旧 fetch wrapper 入口即透明直通其 pristine 上游（不再触碰已关闭 SQLite 账本，消除 `database is not open`）；在途请求按引用计数保护，`index.js` 的 dispose 延迟到 `whenIdle()` 后再 `ledger.close()`；`uninstall()` 幂等且旧层重新露到顶层时仍可恢复；返回 `whenIdle()` / `inFlightCount()` / `isDisposed()`。覆盖外层包装、重装顶替、嵌套、并发多会话 in-flight 与 apply/dispose 端到端。
+  - 工具注册：`tools.js` 四个工具补 DSH 0.4 必需的 `output: { schema, render }`（compress/restore 为 object schema，search/cache_search 为 object|array oneOf schema，render 返回 JSON text block）；注册异常改为脱敏 `warn`（工具名 + `sanitizeErrorMessage`），不再静默吞掉。
+  - 新增 `test/t022.test.mjs`（8 tests）；`npm test` 接入后全量 14 suites / 83 tests / 82 pass / 1 skip / 0 fail。
+  - README 增「DSH 0.4.0-rc.1 兼容与重载安全」段与 `t022.test.mjs` 说明；重申不要用 PowerShell 5 `Set-Content` 改 profile `package.json`（用 `scripts/install-profile.mjs`）。
 - 新增 profile 安全安装与去 BOM 修复工具（T021）：
   - `scripts/lib/profile-json.mjs`：UTF-8 BOM 检测/剥离、严格 JSON 校验、备份不覆盖已有备份（`package.json.bak-<时间戳>`，冲突追加 `-2`）、始终 UTF-8 无 BOM 原子写回、解析失败零写入、profile 目录发现与清单结构校验。
   - `scripts/install-profile.mjs`：`--profile-dir` 或 `--dsh-home --profile`（默认 `desktop`）；以无 BOM 方式幂等加入 `dependencies["dsh-context-jz"]`（默认读包内 version，可用 `--spec` 覆盖，已存在则保留）与 `dsh.profile.bundles`（去重）；`--package-dir <path>` 安全复制插件文件到 `<profile>/node_modules/dsh-context-jz`（排除 `.git`/`node_modules`/`.db`/`.log`/`.tgz`/SQLite 附属文件）；写前备份并一并修复原文件 BOM；支持 `--dry-run`、`--json`。
