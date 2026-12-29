@@ -49,6 +49,12 @@ node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --packag
 - **重载/卸载生命周期**：插件 dispose 后旧 fetch wrapper 永久透明直通其 pristine 上游，不再访问已关闭的 SQLite 账本（不会出现 `database is not open` 重试 5 次失败）；在途请求用引用计数保护，账本延迟到在途请求全部完成后再 `close()`。重装（新实例顶掉旧实例）、外层存在其他 fetch 包装、嵌套与并发场景均有回归测试（`test/t022.test.mjs`）。
 - 若宿主/其他插件在全局 `fetch` 上还有未标记的外来包装，本插件仍按双拦截保护拒绝安装（`dual-intercept`）；请先停用其他 fetch 拦截插件或重启 DSH 后再装载。
 
+### 协议兼容与工具调用配对（Responses / Chat / Anthropic）
+
+- **Responses 出站不夹带**：`responses-input` 协议写回 `input` 时不会把内部预检用的顶层 `messages` 或 `__origItem`/`__rawItem`/`__inputString` 等内部字段传给上游（字符串/数组/无改写/有改写四类均已覆盖）。
+- **工具调用配对原子性**：chat `tool_calls` + `role:tool`、anthropic `tool_use` + `tool_result`、responses `function_call` + `function_call_output` 等工具调用与结果作为一个原子组：压缩分块、软阈值尾部保留（4 条）、硬压、归档、任务清理、手动 `context_compress` 和出站摘要注入都不会把一组拆到两个块/一个覆盖一个原文；如果账本已出现非法配对，出站前本地 fail-closed（HTTP 422 `tool-pairing`），不会发给上游。
+- **发布校验和**：`SHA256SUMS.txt` 列出发布文件 SHA256；可用 `npm run checksums` 重新生成、`npm run checksums:verify` 校验。
+
 ### 排查：启动报 `Unexpected token '﻿'`（UTF-8 BOM）
 
 profile 根 `package.json` 开头带了 UTF-8 BOM 时，宿主 `readProfileManifest` 直接 `JSON.parse` 会抛 `SyntaxError: Unexpected token '﻿'`，表现为 DSH 启动崩溃。用修复脚本扫描并自动备份、去 BOM（坏 JSON 只报告不改）：
@@ -92,6 +98,8 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 
 估算口径：`ceil(字符数 / 1.6) + 4`（与 selective-trim 统一）。`config.summarizer` 为函数时用于摘要（测试/自定义注入）；显式 `summarizer: undefined` 关闭自动摘要（压缩不可用 → fail-closed）。
 
+> 已移除的无消费者键：`estimatorDivisor`、`taskCloseDelayMs`、`archiveRetentionDays`（旧配置若保留会被忽略并给出日志警告）。
+
 任务分辨（`taskSource`）：来源过滤先排除 `system-reminder`、`[memsearch]`、`[dsh-master 前情]`、时间提醒、巡检消息、压缩摘要等非用户正文。生命周期事件（`task_started`/`task_report`/`task_closed`/`task_reopened`/`task_cancelled`）只允许 T0 master 或 T1 控制位/任务书/`master_report` 工具触发；短确认（`好`/`可以`/`行`/`OK`）仅当存在 open 任务且上轮 agent 就绪/等待验收时才算 `task_closed`。`auto`：`globalThis.__DSH_MASTER_TASK_SOURCE__`（`apiVersion=1`，含 `ready()` 与 `classify({sessionId,messages,state,now})`）或 `taskEventsFile`（`task-events.jsonl`，offset 去重）可用时 master 权威，否则降级 builtin 并记 `task_source_fallback`；`master`：严格模式，无 master 时 `degraded`（不归任务、不清理、fail-closed）；`builtin`：仅自带规则（来源/结构/语义/行为/上下文/否决特征与置信度，仅作 hint 审计）。冲突时 master 赢、builtin 仅记 `task_source_conflict`。审计（`source`/`ruleIds`/`score`/`reasons`）落账本事件 `task_audit`；压缩按 `task:<id>` / `nontask` / `unassigned` 分块不混装；`/context task-source`、`/context reclassify` 与 `POST /dsh-context-jz/reclassify` 可查状态、重分类。
 
 ## 数据与隐私
@@ -123,7 +131,9 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）、`node test/t023.test.mjs`（Responses 夹带与工具调用配对、配置清理、校验和、日志告警）。
+
+校验发布文件：`npm run checksums:verify`（重新生成：`npm run checksums`）。
 
 QA 脚本需要**隔离环境**（不要把 `DSH_HOME` 指向真实 `~/.dsh`）：
 
@@ -137,7 +147,7 @@ node test/qa-mixed.mjs <out.json>   # 混合任务块+非任务块端到端（mo
 node test/qa-t017.mjs <out.json>    # 双模式 taskSource 三模式端到端（23 checks；auto/master/builtin + 插槽/JSONL/冲突/reclassify）
 ```
 
-版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：DSH 0.4.0-rc.1 兼容 + 重载安全 + 压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
+版本与变更见 [CHANGELOG.md](CHANGELOG.md)（当前 0.3.1：T023 Responses 夹带与工具配对修复 + 校验和 + DSH 0.4.0-rc.1 兼容 + 重载安全 + 压缩块隔离测试 + 双模式 taskSource + profile 安全安装/去 BOM 脚本）。
 
 ## 已知限制（请按需评估）
 

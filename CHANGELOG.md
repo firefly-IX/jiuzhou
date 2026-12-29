@@ -4,6 +4,14 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- 修复 Responses 协议夹带与工具调用配对拆散（T023，版本保持 0.3.1）：
+  - D1（Responses 出站夹带）：`lib/protocol.js` 的 `writeBackMessages` responses-input 分支（字符串/数组/未改写/改写四类）统一剥离 `intercept` 预检临时注入的顶层 `messages` 与内部标记（`__origItem`/`__rawItem`/`__inputString`），不再把内部字段发给上游；chat/anthropic 无回归。
+  - D2（工具配对原子性）：新增 `lib/pairing.js`（chat `tool_calls`/`role:tool`、anthropic `tool_use`/`tool_result`、responses `function_call`/`function_call_output` 等；`analyzePairing` 校验孤儿/重复/失配 id，`analyzeToolGroups`/`selectAtomicRefs` 按调用配对成原子组）。`lib/compress.js` 分块、`lib/gate.js` 软压尾部保留/硬压/归档、`lib/tools.js` 手动压缩、`lib/cleaner.js` 任务清理均按原子组处理，绝不拆散配对；`lib/outbound.js` 出站前校验配对并在原子组上做「任一成员需原文则整组原文」闭包（旧账本拆散配对自动恢复，不 422 原本合法请求），仅输入请求本身非法配对才由 `lib/gate.js` 本地 fail-closed 返回 422 `tool-pairing`（报告只含类别与位置，不含调用 id/正文）。`lib/cleaner.js` 任务关闭/取消清理接收 `protectedRefs`（当前请求最新 user 及其工具配对原子组），跳过这些 ref 且不清理/不写缓存覆盖它们的既有 active 块；`lib/intercept.js` 调用清理时传入该保护集。覆盖 chat / anthropic / responses 三种协议、硬压把 `tool_result` 作为最新 user、旧账本拆散配对恢复与任务清理保护场景。
+  - D3（无消费者配置键）：从 `config.json`/`lib/config.js` 移除 `estimatorDivisor`、`taskCloseDelayMs`、`archiveRetentionDays`（此前无运行时消费者，是假开关）；旧配置中若仍出现会忽略并给出告警。
+  - D4（发布校验和）：新增 `scripts/make-checksums.mjs`（`--out`/`--verify`）与仓库根 `SHA256SUMS.txt`（覆盖 npm `files` + package.json/README/LICENSE/CHANGELOG，35 个文件），`package.json` 增 `checksums`/`checksums:verify` 脚本并把 `SHA256SUMS.txt` 加入 `files`。
+  - D5（告警落空）：`lib/index.js` 真正输出 `loadConfig` 的 `_warnings`（宿主 `logger.warn`）与账本打开失败（`logger.error`，含 `failed to open ledger` 与 `ledger-open-failed`），不再检查永不存在的 `cfg.warnings`。
+  - 新增 `test/t023.test.mjs`（15 tests）；`npm test` 接入后全量 15 suites / 98 tests / 97 pass / 1 skip（t010 设计跳过）/ 0 fail。
+
 - DSH 0.4.0-rc.1 兼容修复（T022，版本保持 0.3.1）：
   - 重载/卸载生命周期：`intercept.js` 新增 disposed 标记，dispose 后旧 fetch wrapper 入口即透明直通其 pristine 上游（不再触碰已关闭 SQLite 账本，消除 `database is not open`）；在途请求按引用计数保护，`index.js` 的 dispose 延迟到 `whenIdle()` 后再 `ledger.close()`；`uninstall()` 幂等且旧层重新露到顶层时仍可恢复；返回 `whenIdle()` / `inFlightCount()` / `isDisposed()`。覆盖外层包装、重装顶替、嵌套、并发多会话 in-flight 与 apply/dispose 端到端。
   - 工具注册：`tools.js` 四个工具补 DSH 0.4 必需的 `output: { schema, render }`（compress/restore 为 object schema，search/cache_search 为 object|array oneOf schema，render 返回 JSON text block）；注册异常改为脱敏 `warn`（工具名 + `sanitizeErrorMessage`），不再静默吞掉。

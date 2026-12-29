@@ -8,7 +8,6 @@
   "summaryBudgetRatio": 0.20,
   "maxSummaryTokens": 12000,
   "summaryTimeoutMs": 60000,
-  "taskCloseDelayMs": 0,
   "taskBlockColdRetentionDays": 7,
   "nontask": {
     "budgetTokens": 78643,
@@ -18,10 +17,8 @@
     "tickMs": 86400000,
     "tickTurns": 200
   },
-  "archiveRetentionDays": 7,
   "cacheRetentionDays": 7,
   "taskSource": "auto",
   "taskEventsFile": null,
-  "estimatorDivisor": 1.6,
   "dataRoot": null
 }
