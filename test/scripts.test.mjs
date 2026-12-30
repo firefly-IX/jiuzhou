@@ -1,10 +1,11 @@
 // test/scripts.test.mjs — T021：profile 安全安装 / 去 BOM 修复脚本回归（只用 os.tmpdir 临时目录）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMainEntry, normalizeForCompare, safeRealpath } from '../scripts/lib/is-main.mjs';
 import {
   hasBom,
   stripBomChars,
@@ -304,6 +305,66 @@ test('repair-profile：显式 profile-dir 缺失与坏 JSON 报告；默认不�
     assert.equal(om.total, 1);
     assert.equal(om.missing, 1);
     assert.equal(om.results[0].status, 'missing');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('is-main：绝对/相对/中文空格路径与 import.meta.url 入口判定', () => {
+  const dir = tmp('jz-l1230-中文 空格-');
+  try {
+    const file = join(dir, '脚本 入口.mjs');
+    writeFileSync(file, 'export const ok = true;\n');
+    const url = pathToFileURL(file).href;
+
+    assert.equal(isMainEntry(url, file), true);
+    assert.equal(isMainEntry(url, '脚本 入口.mjs', { cwd: dir }), true);
+    assert.equal(isMainEntry(url, join(dir, 'other.mjs')), false);
+    assert.equal(isMainEntry(url, ''), false);
+    assert.equal(isMainEntry(url, undefined), false);
+    assert.equal(isMainEntry('not a url', file), false);
+    // realpath 抛错时回退原始路径比较
+    assert.equal(isMainEntry(url, file, { realpath: () => { throw new Error('denied'); } }), true);
+    // safeRealpath：不存在的路径回退原路径
+    const missing = join(dir, 'missing.mjs');
+    assert.equal(safeRealpath(missing), missing);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('is-main：Windows 盘符大小写与斜杠分隔符规范化比较', () => {
+  const win = {
+    platform: 'win32',
+    realpath: (p) => p,
+    resolvePath: (p) => p,
+    fileUrlToPath: () => 'D:\\Foo\\Bar\\install-profile.mjs',
+  };
+  assert.equal(isMainEntry('file:///D:/Foo/Bar/install-profile.mjs', 'd:/foo/bar/INSTALL-PROFILE.mjs', win), true);
+  assert.equal(isMainEntry('file:///D:/Foo/Bar/install-profile.mjs', 'd:\\foo\\bar\\install-profile.mjs', win), true);
+  assert.equal(isMainEntry('file:///D:/Foo/Bar/install-profile.mjs', 'D:\\Foo\\Bar\\repair-profile.mjs', win), false);
+  assert.equal(normalizeForCompare('D:/Foo/Bar.mjs', 'win32'), 'd:\\foo\\bar.mjs');
+  assert.equal(normalizeForCompare('/Foo/Bar.mjs', 'linux'), '/Foo/Bar.mjs');
+});
+
+test('is-main：符号链接/junction 解析后命中真实入口', (t) => {
+  const dir = tmp('jz-l1230-link-');
+  try {
+    const realDir = join(dir, 'real');
+    const linkDir = join(dir, 'link');
+    mkdirSync(realDir, { recursive: true });
+    const entry = join(realDir, 'entry.mjs');
+    writeFileSync(entry, 'export default 1;\n');
+    try {
+      symlinkSync(realDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+      t.skip('当前环境无法创建符号链接/junction');
+      return;
+    }
+    const viaLink = join(linkDir, 'entry.mjs');
+    assert.equal(isMainEntry(pathToFileURL(viaLink).href, entry), true);
+    assert.equal(isMainEntry(pathToFileURL(entry).href, viaLink), true);
+    assert.equal(isMainEntry(pathToFileURL(viaLink).href, join(realDir, 'other.mjs')), false);
   } finally {
     cleanup(dir);
   }

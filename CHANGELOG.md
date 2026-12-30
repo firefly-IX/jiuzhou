@@ -4,11 +4,14 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- 加固 profile 脚本 Windows 入口判定（L1230-1，版本保持 0.3.1）：新增 `scripts/lib/is-main.mjs`（`isMainEntry`：`realpathSync.native` 失败回退 `realpathSync`、Windows 盘符大小写与斜杠分隔符规范化、解析失败回退原始路径比较、import 无副作用）；`scripts/install-profile.mjs`、`scripts/repair-profile.mjs` 与 `scripts/make-checksums.mjs` 改用该 helper，修复 Windows Node 24 直接运行脚本时 `isMain` 未命中导致无输出；`test/scripts.test.mjs` 增 3 tests（绝对/相对/中文空格路径、Windows 大小写模拟、符号链接/junction 解析）。
 - 修复真实宿主（DSH 0.4.0-rc.1）中 4 个 `context_*` 工具零注册（T025，D-T024-1，版本保持 0.3.1）：
   - `lib/index.js` 主入口由 `inject = []` 改为 Cordis 语法 `export const inject = ['tools']`，`ctx.tools` 在真实宿主可用，4 个工具正常注册。
   - `lib/api.js`：`/context` 命令与 HTTP 接口改为经 `ctx.inject(['commands'|'webServer'], cb)` 可选子插件注册（服务缺失不阻塞主插件），保留 `ctx.get` 与简化 mock 回退。
   - `lib/gate-plugin.js`：常开 gate 保持 `inject = []`，改用 `ctx.get('loader')` 无注入读取宿主压缩配置，避免未注入直接读 `ctx.loader` 抛错。
   - 新增 `test/t025.test.mjs`（5 tests，严格 Cordis-like ctx 模拟）；`npm test` 接入后全量 16 suites / 103 tests / 102 pass / 1 skip / 0 fail。
+- 适配 dsh-master 权威任务源（T026，版本保持 0.3.1）：master 侧新增 `MasterTaskProvider`（只读 SQLite，`__DSH_MASTER_TASK_SOURCE__` apiVersion=1 插槽 + 可选 `task-events.jsonl` 同步出口），按消息键与权威 events 表输出 `task_started/task_report/task_closed/task_reopened/task_cancelled` 与权威任务/非任务归属，任务块 `task:<id>` 与 `nontask` 块隔离；新增 `test/t026.test.mjs`（5 tests）、dsh-master `test/master-task-provider.test.mjs`（7 tests）与隔离 QA `test/qa-t026.mjs`（20 checks）。
+  - G2 加固（`taskSource=master` 严格/auto 双模式、混合隔离与缓存全链路实测）：守卫消息（前情推送/记忆提醒/系统消息）判定先于正文「派活：」格式兜底，避免被引用文本误归任务；`state.skipRefs` 同时兼容 `Set` 与数组（避免已归属消息的事件去重吞掉权威 events 表的 `task_closed`）；坏 SQLite DB 读取前置探测并安全降级（`slot-not-ready`）；`classify` 抛错/失败时严格 master 落账 `degraded=true` 与原因；`api.js` 的 `computeStatus/handleCommand` 支持可选 `globalObj` 以匹配自定义槽位（默认 `globalThis`）。
 
 - 修复 Responses 协议夹带与工具调用配对拆散（T023，版本保持 0.3.1）：
   - D1（Responses 出站夹带）：`lib/protocol.js` 的 `writeBackMessages` responses-input 分支（字符串/数组/未改写/改写四类）统一剥离 `intercept` 预检临时注入的顶层 `messages` 与内部标记（`__origItem`/`__rawItem`/`__inputString`），不再把内部字段发给上游；chat/anthropic 无回归。

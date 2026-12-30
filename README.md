@@ -31,6 +31,8 @@ node scripts/install-profile.mjs --profile-dir <profileDir> --package-dir .
 node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --package-dir .
 ```
 
+脚本入口判定由 `scripts/lib/is-main.mjs` 负责（Windows 下相对路径、盘符大小写、中文/空格路径与符号链接/junction 均能命中真实入口；`install-profile.mjs`、`repair-profile.mjs`、`make-checksums.mjs` 共用）。若在 Windows Node 24 下运行这些脚本无输出，请确认使用当前版本而非旧的 `import.meta.url === pathToFileURL(resolve(argv[1])).href` 判定。
+
 等价的手动步骤（脚本会做的事）：
 
 1. 将本包放入（或 `npm pack` 后安装到）使用的 DSH profile 下的 `node_modules/dsh-context-jz`，并在 profile 的 `package.json` 中把 `dsh-context-jz` 加入 `dependencies` 与 `dsh.profile.bundles`（JSON 必须 UTF-8 无 BOM）。
@@ -49,6 +51,12 @@ node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --packag
 - **宿主服务注入（T025）**：主入口按 Cordis 语法声明 `export const inject = ['tools']`，真实宿主里 `ctx.tools` 才可用、4 个 `context_*` 工具才会注册（此前 `inject = []` 导致真实宿主 0 注册）；`/context` 命令与 HTTP 接口通过 `ctx.inject(['commands'|'webServer'], cb)` 可选注入，服务缺失时不阻塞主插件；常开 gate 用 `ctx.get('loader')` 无注入读取宿主压缩配置，避免未注入直接读 `ctx.loader` 抛错。回归见 `test/t025.test.mjs`。
 - **重载/卸载生命周期**：插件 dispose 后旧 fetch wrapper 永久透明直通其 pristine 上游，不再访问已关闭的 SQLite 账本（不会出现 `database is not open` 重试 5 次失败）；在途请求用引用计数保护，账本延迟到在途请求全部完成后再 `close()`。重装（新实例顶掉旧实例）、外层存在其他 fetch 包装、嵌套与并发场景均有回归测试（`test/t022.test.mjs`）。
 - 若宿主/其他插件在全局 `fetch` 上还有未标记的外来包装，本插件仍按双拦截保护拒绝安装（`dual-intercept`）；请先停用其他 fetch 拦截插件或重启 DSH 后再装载。
+
+### 与 dsh-master 适配（T026）
+
+- master 侧权威 provider 在 `tools/repos/dsh-master/lib/master-task-provider.js`（`MasterTaskProvider`，只读 master SQLite，`apiVersion=1`，安装到 `globalThis.__DSH_MASTER_TASK_SOURCE__`；可选 `syncEventsToFile()` 写 `task-events.jsonl` 兼容出口），不改 dsh-master 安装包原件。
+- provider 按 dsh-master 消息键（`dispatch:`/`review:`/`report:`/`user-完成`/`user-取消`）与权威 `events` 表映射 5 类生命周期事件（task_started/task_report/task_closed/task_reopened/task_cancelled），给出权威任务/非任务归属；守卫消息与无活跃任务的会话为 nontask，冲突时 master 赢（`task_source_conflict` 审计）。
+- 任务块（`task:<id>`）与非任务块（`nontask`）按 class key 隔离不混装。回归：`test/t026.test.mjs`（5 tests，与 provider 真实实现联测）、`tools/repos/dsh-master/test/master-task-provider.test.mjs`（7 tests）与隔离 QA `test/qa-t026.mjs`（20 checks：真实临时 SQLite + 插槽 + 五种生命周期事件 + 混合隔离/缓存/坏 DB/坏 slot/JSONL/冲突/降级全链路；需设置隔离 `DSH_HOME` 与 `DSH_PROFILE_DIR`）。
 
 ### 协议兼容与工具调用配对（Responses / Chat / Anthropic）
 

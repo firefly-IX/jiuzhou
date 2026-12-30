@@ -6,7 +6,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { join, resolve, basename, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isMainEntry } from './lib/is-main.mjs';
 import {
   readProfileJson,
   discoverProfiles,
@@ -157,5 +157,4 @@ export function run(argv, io = {}) {
   }
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isMain) process.exitCode = run(process.argv.slice(2));
+if (isMainEntry(import.meta.url, process.argv[1])) process.exitCode = run(process.argv.slice(2));

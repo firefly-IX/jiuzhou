@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMainEntry } from './lib/is-main.mjs';
 
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const EXCLUDE_DIRS = new Set(['.git', 'node_modules', '.cache', '.npm-cache']);
@@ -85,7 +86,7 @@ export function verifyManifest(file) {
   return errors;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainEntry(import.meta.url, process.argv[1])) {
   const { out, verify } = parseArgs(process.argv.slice(2));
   if (verify) {
     if (!existsSync(out)) { console.error(`not found: ${out}`); process.exit(2); }
