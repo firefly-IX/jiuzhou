@@ -2,6 +2,7 @@
 
 ## 0.3.1（2026-12-29）
 
+- **T028 occurrence 身份**：拦截器只读本地会话日志（`sessionsRoot`，默认 `<DSH_HOME>/sessions`），把可映射消息的 `event.seq` 附加为 `occ:<seq>:<contentSha256>` ref；同内容不同位置不再碰撞，旧内容哈希块/日志缺失安全回落；不引入关键词/向量。回归：`test/t028-occurrence.test.mjs`（5 tests）。
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
 - 修复上下文压缩共享 ref 跨块重复导致 `coverage-conflict` / 请求卡死（T027，版本保持 0.3.1）：

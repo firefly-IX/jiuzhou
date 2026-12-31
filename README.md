@@ -64,6 +64,13 @@ node scripts/install-profile.mjs --dsh-home <dshHome> --profile desktop --packag
 - **工具调用配对原子性**：chat `tool_calls` + `role:tool`、anthropic `tool_use` + `tool_result`、responses `function_call` + `function_call_output` 等工具调用与结果作为一个原子组：压缩分块、软阈值尾部保留（4 条）、硬压、归档、任务清理、手动 `context_compress` 和出站摘要注入都不会把一组拆到两个块/一个覆盖一个原文；如果账本已出现非法配对，出站前本地 fail-closed（HTTP 422 `tool-pairing`），不会发给上游。
 - **发布校验和**：`SHA256SUMS.txt` 列出发布文件 SHA256；可用 `npm run checksums` 重新生成、`npm run checksums:verify` 校验。
 
+### 会话日志 occurrence 身份（T028，解决同内容消息碰撞）
+
+- 账本的消息 ref 现在优先采用「会话日志事件序号 + 内容哈希」：本地 `session.v4.jsonl.zstd`（按 `sessionsRoot` 查找 `<sessionsRoot>/<workspace>/<sessionId>/session.v4.jsonl.zstd`，缺省 `<DSH_HOME>/sessions`）里每个可映射消息事件的 `event.seq` 附加到请求消息上，ref 形如 `occ:<event.seq>:<contentSha256>`。
+- 两条内容完全相同、但位于不同历史位置的消息因此拥有不同 ref，不会再在原子组/coverage/ledger 里被合并或互相覆盖；压缩块内仍可一起压入并分别覆盖。
+- 内容哈希仍保留为 `contentRefOf(msg)`，作为校验与回落：会话日志缺失、损坏或某条消息是合成/重写消息无法对齐时，不附加 occurrence，ref 回落为原来的 64 位内容哈希；旧版本按内容哈希创建的块也能通过内容哈希回退继续覆盖。
+- 日志映射按请求尾部反向贪心对齐（支持历史被截断/前缀压缩后的请求），只读本地日志、不修改 DSH 会话文件；不引入关键词或向量索引。
+
 ### 排查：启动报 `Unexpected token '﻿'`（UTF-8 BOM）
 
 profile 根 `package.json` 开头带了 UTF-8 BOM 时，宿主 `readProfileManifest` 直接 `JSON.parse` 会抛 `SyntaxError: Unexpected token '﻿'`，表现为 DSH 启动崩溃。用修复脚本扫描并自动备份、去 BOM（坏 JSON 只报告不改）：
@@ -104,6 +111,7 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 | `cacheRetentionDays` | `7` | 缓存区保留天数 |
 | `taskSource` | `auto` | 任务分辨模式：`auto`（有 master 用 master，否则自带规则并记 fallback）/ `master`（严格，无 master 时 degraded 不清理）/ `builtin`（仅自带规则） |
 | `dataRoot` | `<DSH_HOME>/context-pack` | 账本/缓存根目录 |
+| `sessionsRoot` | `<DSH_HOME>/sessions` | 本地 DSH 会话日志根目录（T028 occurrence 身份映射，只读） |
 
 估算口径：`ceil(字符数 / 1.6) + 4`（与 selective-trim 统一）。`config.summarizer` 为函数时用于摘要（测试/自定义注入）；显式 `summarizer: undefined` 关闭自动摘要（压缩不可用 → fail-closed）。
 
@@ -114,6 +122,7 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 ## 数据与隐私
 
 - 账本（`context-pack.db`）只存消息 ref/角色/归属、块摘要、覆盖、事件与任务链接，**不存原文正文**。
+- 拦截器为 T028 只读本地会话日志（`sessionsRoot`）以取得消息事件序号；日志缺失/损坏时安全回落内容哈希，不写改会话文件。
 - 缓存区（`cache/`）存已清理/归档块的摘要与元数据，默认保留 7 天，到期删除内容只留元数据。
 - 不主动联网、无遥测；摘要调用复用当前会话模型与配置，由用户自己的 provider 处理。
 - API key/Authorization 等凭据不写入账本、缓存、日志或错误响应；错误出口经 `lib/sanitize.js` 脱敏。
@@ -140,7 +149,7 @@ node scripts/repair-profile.mjs --profile-dir <profileDir>
 npm test
 ```
 
-单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）、`node test/t023.test.mjs`（Responses 夹带与工具调用配对、配置清理、校验和、日志告警）、`node test/t025.test.mjs`（Cordis inject 宿主服务注入与工具注册）。
+单独运行：`node test/unit.test.mjs`、`node test/t1-t5.test.mjs`、`node test/p1.test.mjs`、`node test/g3.test.mjs`、`node test/t007.test.mjs`、`node test/t008.test.mjs`、`node test/t010.test.mjs`、`node test/t012.test.mjs`、`node test/t013.test.mjs`、`node test/isolation.test.mjs`（隔离矩阵 A–F）、`node test/t017.test.mjs`（双模式 taskSource）、`node test/t019.test.mjs`（任务 terminal 清理预切块）、`node test/scripts.test.mjs`（profile 安全安装/去 BOM 修复脚本）、`node test/t022.test.mjs`（DSH 0.4 重载生命周期与工具 output 字段）、`node test/t023.test.mjs`（Responses 夹带与工具调用配对、配置清理、校验和、日志告警）、`node test/t025.test.mjs`（Cordis inject 宿主服务注入与工具注册）、`node test/t026.test.mjs`（dsh-master 任务源适配）、`node test/t027-overlap-ref.test.mjs`（同内容 ref 重叠/原子组）、`node test/t028-occurrence.test.mjs`（会话日志 occurrence 身份）。
 
 校验发布文件：`npm run checksums:verify`（重新生成：`npm run checksums`）。
 
