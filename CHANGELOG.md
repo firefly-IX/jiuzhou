@@ -4,6 +4,9 @@
 
 聚焦「压缩块隔离」与可验证性，功能逻辑向后兼容（数据根/协议常量不变）：
 
+- 修复上下文压缩共享 ref 跨块重复导致 `coverage-conflict` / 请求卡死（T027，版本保持 0.3.1）：
+  - 触发：同一内容消息共享同一 ref（如大量重复 `tool_result`/`tool_use`），且该 ref 同时属于多个工具配对原子组。`lib/compress.js` 的 `splitChunks` 原先用 `refs.filter((x) => g.has(x))` 时未排除已分配 ref，导致同一 ref 进入多个压缩块；落账时撞 `coverage UNIQUE`，事务回滚后 `gate.js` 按 fail-closed 返回本地 500，宿主当作上游错误重试，单轮卡约 4 分钟（报告见 2026-12-30）。
+  - 修复：`members` 改为 `refs.filter((x) => g.has(x) && !assigned.has(x))`，确保每个 ref 只进入一个块；新增 `test/t027-overlap-ref.test.mjs`（共享 ref 原子组下 `splitChunks` 无重复、`compressRange` 多块落账不冲突），并接入 `npm test`；重生成 `SHA256SUMS.txt`。
 - 加固 profile 脚本 Windows 入口判定（L1230-1，版本保持 0.3.1）：新增 `scripts/lib/is-main.mjs`（`isMainEntry`：`realpathSync.native` 失败回退 `realpathSync`、Windows 盘符大小写与斜杠分隔符规范化、解析失败回退原始路径比较、import 无副作用）；`scripts/install-profile.mjs`、`scripts/repair-profile.mjs` 与 `scripts/make-checksums.mjs` 改用该 helper，修复 Windows Node 24 直接运行脚本时 `isMain` 未命中导致无输出；`test/scripts.test.mjs` 增 3 tests（绝对/相对/中文空格路径、Windows 大小写模拟、符号链接/junction 解析）。
 - 修复真实宿主（DSH 0.4.0-rc.1）中 4 个 `context_*` 工具零注册（T025，D-T024-1，版本保持 0.3.1）：
   - `lib/index.js` 主入口由 `inject = []` 改为 Cordis 语法 `export const inject = ['tools']`，`ctx.tools` 在真实宿主可用，4 个工具正常注册。
